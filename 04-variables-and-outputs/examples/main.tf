@@ -20,7 +20,15 @@ provider "aws" {
 }
 
 locals {
-  extra_tag = "extra-tag"
+  extra_tag = {
+    extra_tag1 = "tag#1"
+    extra_tag2 = "tag#2"
+  }
+}
+
+variable "env" {
+  description = "This block provide the explicity environment in which the tf is using"
+  default     = "staging"
 }
 
 resource "aws_instance" "instance" {
@@ -29,7 +37,7 @@ resource "aws_instance" "instance" {
 
   tags = {
     Name     = var.instance_name
-    ExtraTag = local.extra_tag
+    ExtraTag = local.extra_tag.extra_tag2
   }
 }
 
@@ -39,7 +47,7 @@ resource "aws_db_instance" "db_instance" {
   engine              = "postgres"
   engine_version      = "12"
   instance_class      = "db.t2.micro"
-  name                = "mydb"
+  db_name             = "mydb"
   username            = var.db_user
   password            = var.db_pass
   skip_final_snapshot = true

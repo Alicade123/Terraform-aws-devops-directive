@@ -29,16 +29,16 @@ If no default value is defined and no value is supplied, Terraform prompts you t
 
 Terraform supports the following variable types:
 
-| Type | Description | Example |
-|---|---|---|
-| `string` | Text value | `"hello"` |
-| `number` | Numeric value | `10` |
-| `bool` | Boolean value | `true` |
-| `list(type)` | Ordered collection of values | `["a", "b"]` |
-| `set(type)` | Collection of unique values | `["a", "b"]` |
-| `map(type)` | Key-value collection | `{ env = "dev" }` |
-| `object({...})` | Collection with named attributes and defined types | `{ name = string, age = number }` |
-| `tuple([...])` | Ordered collection with potentially different element types | `["hello", 10, true]` |
+| Type            | Description                                                 | Example                           |
+| --------------- | ----------------------------------------------------------- | --------------------------------- |
+| `string`        | Text value                                                  | `"hello"`                         |
+| `number`        | Numeric value                                               | `10`                              |
+| `bool`          | Boolean value                                               | `true`                            |
+| `list(type)`    | Ordered collection of values                                | `["a", "b"]`                      |
+| `set(type)`     | Collection of unique values                                 | `["a", "b"]`                      |
+| `map(type)`     | Key-value collection                                        | `{ env = "dev" }`                 |
+| `object({...})` | Collection with named attributes and defined types          | `{ name = string, age = number }` |
+| `tuple([...])`  | Ordered collection with potentially different element types | `["hello", 10, true]`             |
 
 Examples:
 
@@ -135,7 +135,7 @@ terraform apply `
 
 ---
 
-# Local Values (Locals)
+## Local Values (Locals)
 
 Local values allow you to assign names to expressions and reuse them throughout a Terraform configuration.
 
@@ -163,18 +163,19 @@ resource "aws_instance" "instance" {
 ```
 
 **Key difference:**
+
 - Input variables (`var.name`): Accept values from outside the configuration.
 - Local values (`local.name`): Store and reuse expressions inside the configuration.
 
 ---
 
-# Output Values
+## Output Values
 
 Output values allow Terraform to display useful information about the resources it manages.
 
 They are particularly useful when you need to retrieve values that are only known after infrastructure has been created, such as a VM's IP address or an RDS endpoint.
 
-### Example
+Example
 
 ```hcl
 output "instance_ip_addr" {
@@ -221,6 +222,7 @@ To retrieve the raw value without additional formatting:
 
 ```powershell
 terraform output -raw instance_ip_addr
+```
 
 **Important:** Output values are stored in Terraform state. Marking an output as `sensitive = true` hides it from normal CLI display, but does not remove it from the state file.
 

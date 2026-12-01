@@ -2,7 +2,7 @@
 
 The official Terraform documentation is the best reference for understanding HCL and its features:
 
-https://developer.hashicorp.com/terraform/language
+[official Terraform documentation](https://developer.hashicorp.com/terraform/language)
 
 **Note:** Use `hcl` as the code-block language for syntax highlighting. If your Markdown editor does not support it, `py` can be used as an alternative for basic highlighting.
 
@@ -76,6 +76,7 @@ condition ? true_val : false_val
 ```
 
 Terraform evaluates the condition and returns:
+
 - `true_val` if the condition is true.
 - `false_val` if the condition is false.
 
@@ -118,39 +119,39 @@ Functions can be used inside expressions to transform or calculate values.
 
 ### Numeric Functions
 
-| Function | Purpose |
-|---|---|
-| `abs()` | Returns the absolute value of a number. |
-| `ceil()` | Rounds a number up to the nearest integer. |
-| `floor()` | Rounds a number down to the nearest integer. |
-| `log()` | Calculates the logarithm of a number. |
-| `max()` | Returns the largest number from the supplied values. |
+| Function     | Purpose                                                   |
+| ------------ | --------------------------------------------------------- |
+| `abs()`      | Returns the absolute value of a number.                   |
+| `ceil()`     | Rounds a number up to the nearest integer.                |
+| `floor()`    | Rounds a number down to the nearest integer.              |
+| `log()`      | Calculates the logarithm of a number.                     |
+| `max()`      | Returns the largest number from the supplied values.      |
 | `parseint()` | Converts a string into an integer using a specified base. |
-| `pow()` | Raises a number to a specified power. |
-| `signum()` | Returns the sign of a number (-1, 0, or 1). |
+| `pow()`      | Raises a number to a specified power.                     |
+| `signum()`   | Returns the sign of a number (-1, 0, or 1).               |
 
 ### String Functions
 
-| Function | Purpose |
-|---|---|
-| `chomp()` | Removes newline characters at the end of a string. |
-| `format()` | Formats a string using formatting directives. |
-| `formatlist()` | Formats each element in a list. |
-| `indent()` | Adds indentation to lines in a string. |
-| `join()` | Combines a list of strings using a separator. |
-| `lower()` | Converts a string to lowercase. |
-| `regex()` | Extracts a match using a regular expression. |
-| `regexall()` | Returns all matches of a regular expression. |
-| `replace()` | Replaces matching text in a string. |
-| `split()` | Splits a string into a list using a separator. |
-| `strrev()` | Reverses a string. |
-| `substr()` | Extracts part of a string. |
-| `title()` | Converts the first letter of each word to uppercase. |
-| `trim()` | Removes specified characters from the beginning and end of a string. |
-| `trimprefix()` | Removes a specified prefix. |
-| `trimsuffix()` | Removes a specified suffix. |
-| `trimspace()` | Removes whitespace from the beginning and end of a string. |
-| `upper()` | Converts a string to uppercase. |
+| Function       | Purpose                                                              |
+| -------------- | -------------------------------------------------------------------- |
+| `chomp()`      | Removes newline characters at the end of a string.                   |
+| `format()`     | Formats a string using formatting directives.                        |
+| `formatlist()` | Formats each element in a list.                                      |
+| `indent()`     | Adds indentation to lines in a string.                               |
+| `join()`       | Combines a list of strings using a separator.                        |
+| `lower()`      | Converts a string to lowercase.                                      |
+| `regex()`      | Extracts a match using a regular expression.                         |
+| `regexall()`   | Returns all matches of a regular expression.                         |
+| `replace()`    | Replaces matching text in a string.                                  |
+| `split()`      | Splits a string into a list using a separator.                       |
+| `strrev()`     | Reverses a string.                                                   |
+| `substr()`     | Extracts part of a string.                                           |
+| `title()`      | Converts the first letter of each word to uppercase.                 |
+| `trim()`       | Removes specified characters from the beginning and end of a string. |
+| `trimprefix()` | Removes a specified prefix.                                          |
+| `trimsuffix()` | Removes a specified suffix.                                          |
+| `trimspace()`  | Removes whitespace from the beginning and end of a string.           |
+| `upper()`      | Converts a string to uppercase.                                      |
 
 ### Other Function Categories
 
@@ -164,7 +165,7 @@ Terraform also provides functions for:
 - **IP network functions:** Calculate and manipulate IP addresses and CIDR ranges.
 - **Type conversion functions:** Convert values between supported data types.
 
-**Official reference:** https://developer.hashicorp.com/terraform/language/functions
+**[Official reference](https://developer.hashicorp.com/terraform/language/functions)**
 
 ---
 
@@ -299,10 +300,10 @@ resource "aws_instance" "example" {
 Terraform creates three instances:
 
 | Instance key | Instance type |
-|---|---|
-| `dev` | `t2.micro` |
-| `test` | `t2.small` |
-| `prod` | `t3.medium` |
+| ------------ | ------------- |
+| `dev`        | `t2.micro`    |
+| `test`       | `t2.small`    |
+| `prod`       | `t3.medium`   |
 
 The following references are available:
 
@@ -311,12 +312,12 @@ The following references are available:
 
 **Key difference:**
 
-| count | for_each |
-|---|---|
-| Uses numerical indexes. | Uses unique keys. |
-| Best for nearly identical instances. | Best for instances with distinct configurations. |
-| Uses `count.index`. | Uses `each.key` and `each.value`. |
-| Changing list positions can affect resource identity. | Keys provide more stable resource identity. |
+| count                                                 | for_each                                         |
+| ----------------------------------------------------- | ------------------------------------------------ |
+| Uses numerical indexes.                               | Uses unique keys.                                |
+| Best for nearly identical instances.                  | Best for instances with distinct configurations. |
+| Uses `count.index`.                                   | Uses `each.key` and `each.value`.                |
+| Changing list positions can affect resource identity. | Keys provide more stable resource identity.      |
 
 ### 3.4 lifecycle
 
@@ -401,20 +402,20 @@ Terraform will reject an operation that attempts to destroy this database instan
 
 ## 4. Quick Revision
 
-| Feature | Main purpose |
-|---|---|
-| Expressions | Calculate, compare, and combine values. |
-| Functions | Transform and manipulate values. |
-| `depends_on` | Explicitly define resource dependencies. |
-| `count` | Create multiple resource instances using indexes. |
-| `for_each` | Create multiple resource instances using keys. |
-| `create_before_destroy` | Create replacements before destroying existing resources. |
-| `ignore_changes` | Ignore changes to specified resource attributes. |
-| `prevent_destroy` | Reject resource destruction while the rule remains configured. |
+| Feature                 | Main purpose                                                   |
+| ----------------------- | -------------------------------------------------------------- |
+| Expressions             | Calculate, compare, and combine values.                        |
+| Functions               | Transform and manipulate values.                               |
+| `depends_on`            | Explicitly define resource dependencies.                       |
+| `count`                 | Create multiple resource instances using indexes.              |
+| `for_each`              | Create multiple resource instances using keys.                 |
+| `create_before_destroy` | Create replacements before destroying existing resources.      |
+| `ignore_changes`        | Ignore changes to specified resource attributes.               |
+| `prevent_destroy`       | Reject resource destruction while the rule remains configured. |
 
 **Official Terraform references:**
 
-- HCL and language features: https://developer.hashicorp.com/terraform/language
-- Expressions: https://developer.hashicorp.com/terraform/language/expressions
-- Functions: https://developer.hashicorp.com/terraform/language/functions
-- Meta-arguments: https://developer.hashicorp.com/terraform/language/meta-arguments
+- [HCL and language features](https://developer.hashicorp.com/terraform/language)
+- [Expressions](https://developer.hashicorp.com/terraform/language/expressions)
+- [Functions](https://developer.hashicorp.com/terraform/language/functions)
+- [Meta-arguments](https://developer.hashicorp.com/terraform/language/meta-arguments)

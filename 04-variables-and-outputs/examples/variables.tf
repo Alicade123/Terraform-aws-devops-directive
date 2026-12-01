@@ -20,7 +20,7 @@ variable "instance_type" {
 variable "db_user" {
   description = "username for database"
   type        = string
-  default     = "foo"
+  default     = "Alicade"
 }
 
 variable "db_pass" {

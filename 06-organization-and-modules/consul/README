@@ -1,0 +1,3 @@
+# Uses a module from the terraform registry
+
+[GitHub-terraform-aws-consul](https://github.com/hashicorp/terraform-aws-consul)

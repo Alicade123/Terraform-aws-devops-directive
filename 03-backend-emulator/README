@@ -1,70 +1,1034 @@
-# 03 - Basics
+# Terraform Local and Remote Backend with AWS Emulator
 
-## Remote Backends
+## 1. Project Overview
 
-Remote backends allow Terraform state files to be stored in a remote location rather than locally. This enables secure collaboration by allowing multiple team members to access and manage the same infrastructure state.
+### Objective
 
-### Terraform Cloud
+Demonstrate and verify the difference between Terraform's local and remote backends using:
 
-Terraform Cloud provides a managed remote backend for storing Terraform state and collaborating on infrastructure management.
+- Terraform CLI
+- AWS CLI
+- AWS Emulator
+- Amazon S3 (remote state storage)
+- Amazon DynamoDB (state locking)
 
-- Website: https://www.terraform.io/cloud
-- Configuration file: `./terraform-cloud-backend/main.tf`
+The objective is to bootstrap an S3 bucket and DynamoDB table using Terraform's local backend, then migrate the existing Terraform state into the remote S3 backend.
 
-### AWS S3 + DynamoDB
+### Architecture
 
-Terraform can use an AWS S3 bucket to store remote state and a DynamoDB table to manage state locking.
+**Initial architecture — Local backend**
 
-**Steps to initialize and configure the remote backend:**
+```text
+Developer
+    |
+    v
+Terraform CLI
+    |
+    v
+Local Backend
+    |
+    v
+terraform.tfstate
+```
 
-1. Navigate to the `./aws-backend/` directory.
-2. Use the Terraform configuration to provision the S3 bucket and DynamoDB table using the local state backend:
-   ```powershell
-   terraform init
-   terraform plan
-   terraform apply
-   ```
-3. Once the resources have been successfully created, uncomment the remote backend configuration in the Terraform configuration files.
-4. Reinitialize Terraform to migrate the existing local state to the newly configured S3 backend:
+**Final architecture — Remote backend**
 
-   ```powershell
-   terraform init
-   ```
+```text
+Developer
+    |
+    v
+Terraform CLI
+    |
+    v
+S3 Remote Backend
+    |
+    +-------------------------+
+    |                         |
+    v                         v
+Amazon S3                 DynamoDB
+    |                         |
+    v                         v
+terraform.tfstate         State Locking
+```
 
-5. Terraform will prompt you to migrate the existing state:
+### Project Directory
 
-   ```text
-   Do you want to copy existing state to the new backend?
+```text
+03-backend-emulator/
+|
++-- aws-backend/
+    |
+    +-- main.tf
+    +-- .terraform/
+    +-- .terraform.lock.hcl
+    +-- terraform.tfstate
+    +-- terraform.tfstate.backup
+    +-- terraform.tfstate.pre-migration-backup
+```
 
-   Pre-existing state was found while migrating the previous "local" backend
-   to the newly configured "s3" backend. No existing state was found in the
-   newly configured "s3" backend.
+**Important:** The local state files are retained as recovery copies after migration. Once the S3 backend becomes active, Terraform uses the remote state as its authoritative state.
 
-   Do you want to copy this state to the new "s3" backend?
-
-   Enter a value: yes
-   ```
-
-6. Enter `yes` to copy the existing local state into the S3 bucket.
-
-**Result:** The S3 bucket and DynamoDB table are now provisioned and configured for remote Terraform state management.
+The `.terraform/` directory contains local Terraform initialization and backend metadata. It should generally not be committed to source control.
 
 ---
 
-## Web Application
+## 2. Environment Information
 
-This section introduces a generic web application architecture built using AWS infrastructure components.
+The environment used for this exercise:
 
-The architecture includes:
+| Component | Version / Configuration |
+|---|---|
+| Operating system | Windows |
+| Shell | PowerShell |
+| Terraform | 1.17.2 |
+| AWS provider | 3.76.1 |
+| AWS provider constraint | `~> 3.0` |
+| AWS Emulator endpoint | `https://127.0.0.1:9297` |
+| AWS region | `us-east-1` |
 
-- **EC2 Instances:** Host and run the web application.
-- **S3 Bucket:** Provides object storage for application assets and files.
-- **RDS Instance:** Provides managed relational database services.
-- **Load Balancer:** Distributes incoming application traffic across EC2 instances.
-- **Route 53:** Provides DNS management and domain name resolution.
+### AWS Emulator Endpoints
 
-This example introduces the fundamental AWS infrastructure components required to deploy a web application. The architecture will be refined and improved in later modules.
+All three services use the same emulator endpoint:
 
-## Architecture
+```text
+EC2      https://127.0.0.1:9297
+S3       https://127.0.0.1:9297
+DynamoDB https://127.0.0.1:9297
+```
 
-![Web Application Architecture](./web-app/architecture.png)
+### Check Installed Versions
+
+```powershell
+terraform version
+aws --version
+```
+
+### Verify AWS CLI Credentials
+
+```powershell
+aws configure list
+```
+
+The AWS CLI should have credentials configured. The emulator may accept dummy credentials, depending on its configuration.
+
+**Security note:** Never commit real AWS credentials, access keys, or secrets to source control.
+
+---
+
+## 3. Phase One: Configure the Local Backend
+
+Terraform uses the local backend by default when no other backend is specified.
+
+Initially, the S3 backend configuration was not present. Therefore, Terraform stored its state locally.
+
+### Initial Terraform Configuration
+
+The following configuration was used in `main.tf`:
+
+```hcl
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 3.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+
+  endpoints {
+    ec2      = "https://127.0.0.1:9297"
+    s3       = "https://127.0.0.1:9297"
+    dynamodb = "https://127.0.0.1:9297"
+  }
+
+  s3_force_path_style = true
+
+  skip_credentials_validation = true
+  skip_metadata_api_check     = true
+  skip_requesting_account_id  = true
+  skip_region_validation      = true
+}
+```
+
+### Initialize Terraform
+
+```powershell
+terraform init
+```
+
+Expected result:
+
+```text
+Terraform has been successfully initialized!
+```
+
+### Format and Validate
+
+```powershell
+terraform fmt
+terraform validate
+```
+
+- `terraform fmt` formats the Terraform configuration.
+- `terraform validate` checks whether the configuration is syntactically valid and internally consistent.
+
+### Generate the Execution Plan
+
+```powershell
+terraform plan
+```
+
+### Verify the Local State
+
+```powershell
+Get-ChildItem terraform.tfstate*
+```
+
+Inspect tracked resources:
+
+```powershell
+terraform state list
+```
+
+**Important:** At this stage, Terraform stores its state locally in `terraform.tfstate`.
+
+---
+
+## 4. Phase Two: Bootstrap S3 and DynamoDB
+
+Before using an S3 remote backend, the S3 bucket must already exist.
+
+This creates a bootstrap dependency:
+
+1. Terraform needs S3 to store remote state.
+2. The S3 bucket must exist before Terraform can use it as a backend.
+3. Therefore, we initially create the S3 bucket using the local backend.
+
+### Bootstrap Resources
+
+The following resources were defined in `main.tf`:
+
+```hcl
+resource "aws_s3_bucket" "terraform_state" {
+  bucket        = "devops-directive-tf-state"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_versioning" "terraform_bucket_versioning" {
+  bucket = aws_s3_bucket.terraform_state.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "terraform_state_crypto_conf" {
+  bucket = aws_s3_bucket.terraform_state.bucket
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_dynamodb_table" "terraform_locks" {
+  name         = "terraform-state-locking"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "LockID"
+
+  attribute {
+    name = "LockID"
+    type = "S"
+  }
+}
+```
+
+### What Each Resource Does
+
+| Resource | Purpose |
+|---|---|
+| S3 bucket | Stores Terraform state remotely. |
+| S3 versioning | Preserves previous versions of the state object. |
+| S3 encryption | Enables AES256 server-side encryption. |
+| DynamoDB table | Coordinates Terraform state locking when using the DynamoDB locking mechanism. |
+
+### Generate the Plan
+
+```powershell
+terraform plan
+```
+
+Expected result:
+
+```text
+Plan: 4 to add, 0 to change, 0 to destroy.
+```
+
+### Apply the Configuration
+
+```powershell
+terraform apply
+```
+
+Review the plan and confirm:
+
+```text
+yes
+```
+
+### Important Troubleshooting: S3 DNS Error
+
+The initial S3 creation failed with:
+
+```text
+lookup devops-directive-tf-state.127.0.0.1:
+no such host
+```
+
+**Cause:**
+
+The S3 request was using virtual-hosted-style addressing.
+
+The emulator required path-style addressing.
+
+**Solution:**
+
+Add the following setting to the AWS provider:
+
+```hcl
+s3_force_path_style = true
+```
+
+This changes the request format from:
+
+```text
+https://bucket.127.0.0.1:9297/
+```
+
+To:
+
+```text
+https://127.0.0.1:9297/bucket
+```
+
+After applying this correction, all four resources were successfully created.
+
+---
+
+## 5. Phase Three: Verify Bootstrap Resources Using AWS CLI
+
+Terraform reported successful resource creation, but we also verified the resources independently using AWS CLI.
+
+This is useful because it confirms that the emulator recognizes the resources outside Terraform.
+
+### A. Verify S3 Buckets
+
+```powershell
+aws s3 ls --endpoint-url https://127.0.0.1:9297
+```
+
+Expected bucket:
+
+```text
+devops-directive-tf-state
+```
+
+### B. Verify DynamoDB Tables
+
+```powershell
+aws dynamodb list-tables `
+  --endpoint-url https://127.0.0.1:9297
+```
+
+Expected result:
+
+```json
+{
+    "TableNames": [
+        "terraform-state-locking"
+    ]
+}
+```
+
+### C. Verify S3 Versioning
+
+```powershell
+aws s3api get-bucket-versioning `
+  --bucket devops-directive-tf-state `
+  --endpoint-url https://127.0.0.1:9297
+```
+
+Expected result:
+
+```json
+{
+    "Status": "Enabled"
+}
+```
+
+### D. Verify Local Terraform State
+
+```powershell
+Get-ChildItem terraform.tfstate*
+```
+
+### E. Verify Tracked Resources
+
+```powershell
+terraform state list
+```
+
+Expected resources:
+
+```text
+aws_dynamodb_table.terraform_locks
+aws_s3_bucket.terraform_state
+aws_s3_bucket_server_side_encryption_configuration.terraform_state_crypto_conf
+aws_s3_bucket_versioning.terraform_bucket_versioning
+```
+
+### Phase Three Summary
+
+At this stage:
+
+- S3 exists.
+- DynamoDB exists.
+- S3 versioning is enabled.
+- S3 encryption is configured.
+- Terraform state is still local.
+- DynamoDB has not yet been activated as the backend's locking mechanism.
+
+**Important distinction:** Creating a DynamoDB table does not automatically mean Terraform is using it for state locking.
+
+---
+
+## 6. Phase Four: Prepare for Remote Backend Migration
+
+Before migrating, create an additional backup of the local state.
+
+### Create a Pre-Migration Backup
+
+```powershell
+Copy-Item .\terraform.tfstate `
+  .\terraform.tfstate.pre-migration-backup
+```
+
+This provides a recovery copy of the local state before migration.
+
+### Configure the S3 Backend
+
+Update the Terraform configuration.
+
+The backend configuration must be inside the `terraform` block.
+
+```hcl
+terraform {
+  backend "s3" {
+    bucket         = "devops-directive-tf-state"
+    key            = "03-backend-emulator/aws-backend/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "terraform-state-locking"
+    encrypt        = true
+
+    endpoints = {
+      s3       = "https://127.0.0.1:9297"
+      dynamodb = "https://127.0.0.1:9297"
+    }
+
+    use_path_style = true
+
+    skip_credentials_validation = true
+    skip_region_validation      = true
+    skip_metadata_api_check     = true
+    skip_requesting_account_id  = true
+  }
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 3.0"
+    }
+  }
+}
+```
+
+Keep the AWS provider and resource definitions in the same Terraform configuration.
+
+### Important Distinction: AWS Provider vs. S3 Backend
+
+The AWS provider and Terraform S3 backend have separate configurations.
+
+| AWS Provider | S3 Backend |
+|---|---|
+| Creates and manages AWS resources. | Stores Terraform state. |
+| Uses provider endpoints. | Uses backend endpoints. |
+| Uses `s3_force_path_style`. | Uses `use_path_style`. |
+| Configured in the `provider` block. | Configured in the `terraform` block. |
+
+Do not assume that configuring an endpoint in the AWS provider automatically configures the Terraform backend.
+
+The backend initializes independently and needs its own endpoint and credential configuration.
+
+---
+
+## 7. Phase Five: Initialize and Migrate State
+
+After configuring the S3 backend, run:
+
+```powershell
+terraform fmt
+terraform init -migrate-state
+```
+
+Terraform detects that the backend has changed from local to S3.
+
+It prompts:
+
+```text
+Do you want to copy existing state to the new backend?
+```
+
+Answer:
+
+```text
+yes
+```
+
+Expected successful output:
+
+```text
+Successfully configured the backend "s3"!
+
+Terraform has been successfully initialized!
+```
+
+### What Happened During Migration?
+
+Terraform performed the following operations:
+
+1. Detected the previous local backend.
+2. Detected the new S3 backend.
+3. Found the existing local state.
+4. Checked the destination backend for existing state.
+5. Copied the existing state to S3 after confirmation.
+6. Configured the S3 backend as the active backend.
+
+**Important:** State migration does not recreate your AWS infrastructure. It migrates Terraform's record of the existing resources.
+
+### Deprecation Warning
+
+Terraform 1.17.2 reported:
+
+```text
+Warning: Deprecated Parameter
+
+The parameter "dynamodb_table" is deprecated.
+Use parameter "use_lockfile" instead.
+```
+
+This is a deprecation warning, not a migration failure.
+
+We deliberately retained `dynamodb_table` because this lab demonstrates the traditional S3 + DynamoDB locking architecture.
+
+HashiCorp has introduced native S3 lockfile support as the modern alternative.
+
+---
+
+## 8. Phase Six: Verify the Remote State
+
+This is the most important verification phase.
+
+We need to prove that Terraform actually stores its state remotely.
+
+### A. Verify the S3 State Object
+
+```powershell
+aws s3 ls `
+  s3://devops-directive-tf-state/03-backend-emulator/aws-backend/ `
+  --endpoint-url https://127.0.0.1:9297
+```
+
+Expected result:
+
+```text
+terraform.tfstate
+```
+
+Our actual verification showed:
+
+```text
+2026-11-30 19:38:46 5904 terraform.tfstate
+```
+
+This proves that the state object exists in the remote bucket.
+
+### B. Verify S3 Object Metadata
+
+```powershell
+aws s3api head-object `
+  --bucket devops-directive-tf-state `
+  --key 03-backend-emulator/aws-backend/terraform.tfstate `
+  --endpoint-url https://127.0.0.1:9297
+```
+
+Our actual output included:
+
+```json
+{
+    "ContentLength": 5904,
+    "ServerSideEncryption": "AES256",
+    "VersionId": "817b2117d52bd0323872556bd8179b97"
+}
+```
+
+This confirms:
+
+- The state object exists.
+- The object contains data.
+- Server-side encryption metadata is present.
+- The emulator returned a version ID.
+
+### C. Verify Terraform Resource Tracking
+
+```powershell
+terraform state list
+```
+
+Expected resources:
+
+```text
+aws_dynamodb_table.terraform_locks
+aws_s3_bucket.terraform_state
+aws_s3_bucket_server_side_encryption_configuration.terraform_state_crypto_conf
+aws_s3_bucket_versioning.terraform_bucket_versioning
+```
+
+All four resources remained tracked after migration.
+
+### D. Verify the Active Backend
+
+```powershell
+terraform init
+```
+
+Terraform should recognize the configured S3 backend without requesting another migration.
+
+### E. Verify Remote State Consistency
+
+```powershell
+terraform plan
+```
+
+Expected result when there are no configuration or infrastructure changes:
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+The plan must complete successfully to demonstrate that Terraform can read and compare the remote state.
+
+---
+
+## 9. Phase Seven: Verify DynamoDB State Locking
+
+The next objective is to prove that DynamoDB actually participates in state locking.
+
+Creating the DynamoDB table alone does not prove that Terraform is using it.
+
+### A. Inspect the DynamoDB Table
+
+```powershell
+aws dynamodb describe-table `
+  --table-name terraform-state-locking `
+  --endpoint-url https://127.0.0.1:9297
+```
+
+Check that the table exists and has the expected partition key:
+
+```text
+LockID
+```
+
+### B. Inspect the Lock Table
+
+```powershell
+aws dynamodb scan `
+  --table-name terraform-state-locking `
+  --endpoint-url https://127.0.0.1:9297
+```
+
+An empty result after Terraform has finished is normal.
+
+Terraform releases its lock when the operation completes.
+
+### C. Test Concurrent Terraform Operations
+
+Open two PowerShell terminals in the same project directory.
+
+**Terminal 1:**
+
+```powershell
+terraform plan -lock-timeout=60s
+```
+
+**Terminal 2:**
+
+```powershell
+aws dynamodb scan `
+  --table-name terraform-state-locking `
+  --endpoint-url https://127.0.0.1:9297
+```
+
+The lock record is temporary. You may need to inspect the table while the Terraform operation is running.
+
+For a more reliable test, start a second Terraform operation while the first operation is still holding the lock.
+
+Expected behavior:
+
+1. The first operation acquires the lock.
+2. The second operation waits for the lock or reports that the state is locked.
+3. When the first operation finishes, Terraform releases the lock.
+4. The second operation can then proceed.
+
+**Important:** Normal Terraform plans may finish very quickly. An empty DynamoDB scan after completion does not prove that locking failed.
+
+Never manually delete lock entries while Terraform operations are running.
+
+### D. What Successful Locking Proves
+
+A successful lock-contention test establishes that:
+
+- Terraform communicates with DynamoDB.
+- Terraform acquires a state lock.
+- Concurrent operations are prevented from modifying the same state simultaneously.
+- Terraform releases the lock after completing its operation.
+
+---
+
+## 10. Phase Eight: Modern S3-Native Locking
+
+There are two approaches worth understanding.
+
+### Traditional Approach: S3 + DynamoDB
+
+```hcl
+backend "s3" {
+  bucket         = "devops-directive-tf-state"
+  key            = "terraform.tfstate"
+  region         = "us-east-1"
+  dynamodb_table = "terraform-state-locking"
+}
+```
+
+Responsibilities:
+
+- S3 stores the Terraform state.
+- DynamoDB manages state locking.
+
+### Modern Approach: S3-Native Lockfile
+
+```hcl
+backend "s3" {
+  bucket       = "devops-directive-tf-state"
+  key          = "terraform.tfstate"
+  region       = "us-east-1"
+  use_lockfile = true
+}
+```
+
+Responsibilities:
+
+- S3 stores the Terraform state.
+- S3 also stores a temporary lock object.
+
+The S3 lock object is associated with the state key and uses the `.tflock` suffix.
+
+For example:
+
+```text
+terraform.tfstate
+terraform.tfstate.tflock
+```
+
+The lock object is temporary and should normally disappear after the operation completes.
+
+**Important:**
+
+- DynamoDB-based locking is deprecated in current Terraform documentation.
+- S3-native locking is the modern alternative.
+- S3-native locking requires a Terraform version that supports `use_lockfile`.
+- The S3 bucket must have appropriate permissions for reading, writing, and deleting lock objects.
+
+Do not switch locking mechanisms in the middle of this lab. Complete the DynamoDB verification first.
+
+---
+
+## 11. Troubleshooting Reference
+
+### Problem 1: S3 DNS Resolution Failure
+
+**Error:**
+
+```text
+lookup bucket.127.0.0.1:
+no such host
+```
+
+**Cause:**
+
+S3 virtual-hosted-style addressing.
+
+**Solution in AWS provider:**
+
+```hcl
+s3_force_path_style = true
+```
+
+**Solution in S3 backend:**
+
+```hcl
+use_path_style = true
+```
+
+### Problem 2: Unsupported Block Type
+
+**Error:**
+
+```text
+Unsupported block type
+
+Blocks of type "endpoints" are not expected here.
+```
+
+**Cause:**
+
+The backend configuration expects an argument rather than a nested block.
+
+Incorrect:
+
+```hcl
+endpoints {
+  s3 = "https://127.0.0.1:9297"
+}
+```
+
+Correct:
+
+```hcl
+endpoints = {
+  s3 = "https://127.0.0.1:9297"
+}
+```
+
+### Problem 3: Backend Migration Asks to Copy State
+
+**Message:**
+
+```text
+Do you want to copy existing state to the new backend?
+```
+
+**Solution:**
+
+If migrating your existing local state to an empty S3 backend, answer:
+
+```text
+yes
+```
+
+Only confirm after verifying that the destination is the intended backend and that a recovery copy of the local state exists.
+
+### Problem 4: DynamoDB Deprecation Warning
+
+**Message:**
+
+```text
+The parameter "dynamodb_table" is deprecated.
+```
+
+**Cause:**
+
+Terraform is moving toward S3-native locking.
+
+**Solution:**
+
+For this educational exercise, retain DynamoDB locking until its functionality has been verified.
+
+### Problem 5: Backend Initialization Fails Because of Credentials
+
+Check:
+
+```powershell
+aws configure list
+```
+
+Make sure credentials are available to the Terraform backend's AWS SDK credential chain.
+
+Provider settings do not automatically configure backend credentials.
+
+### Problem 6: State Lock Remains After an Interrupted Operation
+
+First check whether another Terraform process is still running.
+
+Inspect the lock information and confirm the operation has terminated.
+
+Use `terraform force-unlock` only when you have verified that the lock is stale and no active operation owns it.
+
+Never remove a live lock manually.
+
+---
+
+## 12. Recovery and Safety
+
+### Preserve Local Backups
+
+Keep:
+
+```text
+terraform.tfstate.pre-migration-backup
+```
+
+until the remote backend has been fully verified.
+
+Do not assume the local backup is the latest state after future remote changes.
+
+### Inspect Remote State Safely
+
+You can retrieve a copy for inspection:
+
+```powershell
+aws s3api get-object `
+  --bucket devops-directive-tf-state `
+  --key 03-backend-emulator/aws-backend/terraform.tfstate `
+  .\remote-state-inspection.json `
+  --endpoint-url https://127.0.0.1:9297
+```
+
+Treat state files as sensitive. They can contain passwords, identifiers, and other sensitive resource attributes.
+
+### Avoid These Operations During the Lab
+
+Do not:
+
+- Delete the remote S3 state object.
+- Delete the S3 bucket.
+- Delete the DynamoDB table.
+- Run `terraform destroy` against the bootstrap resources.
+- Delete the local backup before verifying the migration.
+- Manually modify the state file.
+
+The S3 bucket is storing the state required to manage the infrastructure that created it.
+
+---
+
+## 13. Final Verification Checklist
+
+Use this checklist when repeating the exercise.
+
+### Local Backend
+
+- [ ] Terraform initialized successfully.
+- [ ] Local state file created.
+- [ ] Four resources tracked in local state.
+
+### Bootstrap Infrastructure
+
+- [ ] S3 bucket created.
+- [ ] S3 versioning enabled.
+- [ ] AES256 encryption configured.
+- [ ] DynamoDB locking table created.
+- [ ] AWS CLI confirmed S3 bucket.
+- [ ] AWS CLI confirmed DynamoDB table.
+
+### Remote Backend Migration
+
+- [ ] Local state backup created.
+- [ ] S3 backend configured.
+- [ ] Emulator endpoints configured separately.
+- [ ] Path-style addressing configured.
+- [ ] Terraform migration completed.
+- [ ] S3 state object verified.
+- [ ] S3 encryption metadata verified.
+- [ ] Four resources remained tracked after migration.
+
+### Remaining Verification
+
+- [ ] Confirm the complete `terraform plan` finishes successfully.
+- [ ] Verify DynamoDB table schema.
+- [ ] Demonstrate DynamoDB lock acquisition.
+- [ ] Demonstrate lock release.
+- [ ] Verify concurrent operation behavior.
+- [ ] Optionally test modern S3-native locking in a separate experiment.
+
+---
+
+## 14. Important Commands Cheat Sheet
+
+| Task | Command |
+|---|---|
+| Initialize | `terraform init` |
+| Format | `terraform fmt` |
+| Validate | `terraform validate` |
+| Plan | `terraform plan` |
+| Apply | `terraform apply` |
+| List state | `terraform state list` |
+| Inspect resource | `terraform state show RESOURCE_ADDRESS` |
+| Migrate backend | `terraform init -migrate-state` |
+| Check version | `terraform version` |
+| List S3 buckets | `aws s3 ls --endpoint-url https://127.0.0.1:9297` |
+| List DynamoDB tables | `aws dynamodb list-tables --endpoint-url https://127.0.0.1:9297` |
+| Check versioning | `aws s3api get-bucket-versioning --bucket devops-directive-tf-state --endpoint-url https://127.0.0.1:9297` |
+| List remote state | `aws s3 ls s3://devops-directive-tf-state/03-backend-emulator/aws-backend/ --endpoint-url https://127.0.0.1:9297` |
+| Inspect state metadata | `aws s3api head-object --bucket devops-directive-tf-state --key 03-backend-emulator/aws-backend/terraform.tfstate --endpoint-url https://127.0.0.1:9297` |
+| Inspect DynamoDB | `aws dynamodb scan --table-name terraform-state-locking --endpoint-url https://127.0.0.1:9297` |
+
+---
+
+## 15. Final Conclusion
+
+This lab demonstrated the bootstrap and migration workflow for Terraform state management using an AWS Emulator.
+
+### Key Lessons
+
+1. **Local backend:** Stores Terraform state on the developer's machine.
+2. **Remote backend:** Allows Terraform state to be stored centrally, supporting collaboration and shared infrastructure management.
+3. **Bootstrap dependency:** An S3 bucket must exist before it can be used as an S3 backend.
+4. **State locking:** DynamoDB can coordinate state locking between concurrent Terraform operations.
+5. **Separate configurations:** The AWS provider and Terraform backend require separate emulator endpoint configuration.
+6. **State migration:** `terraform init -migrate-state` migrates existing state without recreating the managed infrastructure.
+7. **Independent verification:** AWS CLI can verify the remote state object and supporting AWS resources.
+
+### Final Architecture
+
+```text
+                    Terraform CLI
+                          |
+                          v
+                    S3 Backend
+                          |
+              +-----------+-----------+
+              |                       |
+              v                       v
+         Amazon S3                DynamoDB
+              |                       |
+              v                       v
+      terraform.tfstate          LockID record
+              |                       |
+              v                       v
+        Remote State              State Locking
+```
+
+**Achievement:** Local-to-remote Terraform state migration has been successfully demonstrated using an AWS Emulator, Terraform CLI, AWS CLI, S3, and DynamoDB.
+
+**Remaining task:** Independently verify DynamoDB locking behavior through a concurrent-operation test.
+
+### Official Documentation
+
+- [Terraform S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3)
+- [Terraform backends](https://developer.hashicorp.com/terraform/language/backend)
+- [Terraform state](https://developer.hashicorp.com/terraform/language/state)
+- [Terraform state locking](https://developer.hashicorp.com/terraform/language/state/locking)

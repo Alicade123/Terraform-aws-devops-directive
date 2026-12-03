@@ -1,0 +1,22 @@
+backend "s3" {
+    bucket         = "devops-directive-tf-state"
+    key            = "03-backend-emulator/aws-backend/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "terraform-state-locking"
+    encrypt        = true
+
+    # AWS Emulator endpoints
+    endpoints = {
+      s3       = "https://127.0.0.1:9297"
+      dynamodb = "https://127.0.0.1:9297"
+    }
+
+    # Use path-style S3 addressing
+    use_path_style = true
+
+    # Emulator compatibility
+    skip_credentials_validation = true
+    skip_region_validation      = true
+    skip_metadata_api_check     = true
+    skip_requesting_account_id  = true
+  }
